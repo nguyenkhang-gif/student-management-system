@@ -3,18 +3,14 @@ import { HealthService } from './health.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ServiceUnavailableException } from '@nestjs/common/exceptions';
 
-
-
 describe('HealthService', () => {
   let service: HealthService;
   let prismaMock: { $queryRaw: jest.Mock };
 
-
   beforeEach(async () => {
     prismaMock = {
       $queryRaw: jest.fn().mockResolvedValue([{ result: 1 }]),
-    }
-
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -22,16 +18,12 @@ describe('HealthService', () => {
         {
           provide: PrismaService,
           useValue: prismaMock,
-        }
-      ]
-    }).compile()
+        },
+      ],
+    }).compile();
 
-
-
-    service = module.get<HealthService>(HealthService)
-  })
-
-
+    service = module.get<HealthService>(HealthService);
+  });
 
   it('trả về trạng thái ok khi query PostgreSQL thành công', async () => {
     prismaMock.$queryRaw.mockResolvedValueOnce([{ '?column?': 1 }]);
@@ -44,10 +36,14 @@ describe('HealthService', () => {
 
   it('ném ServiceUnavailableException (503) khi query PostgreSQL lỗi', async () => {
     prismaMock.$queryRaw.mockRejectedValueOnce(
-      new Error('Connection refused postgresql://postgres:secret@localhost:5432/app_dev'),
+      new Error(
+        'Connection refused postgresql://postgres:secret@localhost:5432/app_dev',
+      ),
     );
 
-    await expect(service.checkDatabaseConnection()).rejects.toThrow(ServiceUnavailableException);
+    await expect(service.checkDatabaseConnection()).rejects.toThrow(
+      ServiceUnavailableException,
+    );
     expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1);
   });
-})
+});
