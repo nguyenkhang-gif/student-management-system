@@ -3,12 +3,7 @@ import { PrismaService } from './prisma/prisma.service';
 
 @Injectable()
 export class AppService {
-  constructor(
-    private readonly prismaService: PrismaService
-  ) { }
-
-
-
+  constructor(private readonly prismaService: PrismaService) {}
 
   getHello(): string {
     return 'Hello World!';
@@ -16,9 +11,9 @@ export class AppService {
 
   async healthCheck(): Promise<{ status: string } | string> {
     try {
-      await this.prismaService.$queryRaw`SELECT 1` ? 'OK' : 'NOT OK';
+      await this.prismaService.$queryRaw`SELECT 1`;
       return { status: 'OK' };
-    } catch (error: any) {
+    } catch {
       throw new ServiceUnavailableException(`Some services are unavailable`);
     }
   }
