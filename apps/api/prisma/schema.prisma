@@ -11,3 +11,57 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum Role {
+  ADMIN
+  LECTURER
+  STUDENT
+}
+
+model User {
+  id                 String         @id @default(uuid()) @db.Uuid
+  email              String         @unique
+  passwordHash       String
+  mustChangePassword Boolean        @default(false)
+  disabled           Boolean        @default(false)
+  role               Role
+  refreshTokens      RefreshToken[]
+  student            Student?
+  lecturer           Lecturer?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  token     String
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id])
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model Student {
+  id          String   @id @default(uuid()) @db.Uuid
+  studentCode String   @unique
+  userId      String   @unique @db.Uuid
+  name        String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+model Lecturer {
+  id           String   @id @default(uuid()) @db.Uuid
+  lecturerCode String   @unique
+  userId       String   @unique @db.Uuid
+  name         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+}
