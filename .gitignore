@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Prisma client, recreated by `prisma generate`
+**/generated/prisma/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Tests and logs
+coverage/
+*.log
+
+# OS
+.DS_Store
+
+# AI agent skills installed by `prisma init`
+.agents/
+.windsurf/
+**/.claude/skills/
+**/.claude/settings.local.json
+skills-lock.json
