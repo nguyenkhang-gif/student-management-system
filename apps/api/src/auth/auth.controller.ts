@@ -1,0 +1,34 @@
+import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { LoginDto } from './dto/login.dto';
+import { AuthService } from './auth.service';
+import { Public } from './decorators/public.decorator';
+import { AllowPasswordChangePending } from './decorators/allow-password-change-pending.decorator';
+import { ChangePasswordDto } from './dto/change-password.dto';
+import { CurrentUser } from './decorators/current-user.decorator';
+
+@Controller('auth')
+export class AuthController {
+
+    constructor(private readonly authService: AuthService) { }
+
+
+
+    @Public()
+    @HttpCode(200)
+    @Post('login')
+    async login(@Body() body: LoginDto): Promise<{ access_token: string }> {
+        // Implement your login logic here
+        const result = await this.authService.login(body);
+
+        return result;
+    }
+
+
+    @AllowPasswordChangePending()
+    @HttpCode(204)
+    @Post('change-password')
+    async changePassword(@CurrentUser() user: { sub: string }, @Body() body: ChangePasswordDto) {
+        // Implement your login logic here
+        await this.authService.changePassword(body, user.sub);
+    }
+}
