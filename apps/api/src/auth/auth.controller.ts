@@ -5,6 +5,7 @@ import { Public } from './decorators/public.decorator';
 import { AllowPasswordChangePending } from './decorators/allow-password-change-pending.decorator';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { CurrentUser } from './decorators/current-user.decorator';
+import { RefreshTokenDto } from './dto/refresh-token.dto';
 
 @Controller('auth')
 export class AuthController {
@@ -31,4 +32,13 @@ export class AuthController {
         // Implement your login logic here
         await this.authService.changePassword(body, user.sub);
     }
+
+    @Public()
+    @HttpCode(200)
+    @Post('refresh')
+    async refresh(@Body() body: RefreshTokenDto) {
+        return await this.authService.refresh(body.refreshToken)
+    }
+
+
 }

@@ -2,14 +2,20 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthService } from './auth.service';
 import { JwtService } from '@nestjs/jwt';
-import { hash } from 'argon2';
+import { hash, verify } from 'argon2';
 import { PrismaService } from '../prisma/prisma.service';
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, HttpException, UnauthorizedException } from '@nestjs/common';
+import { createHash } from 'crypto';
 
 describe('AuthService', () => {
   const jwtService = new JwtService({ secret: 'test-secret' })
   const findUnique = jest.fn()
   const update = jest.fn()
+  const create = jest.fn()
+  const findToken = jest.fn()
+  const updateMany = jest.fn()
+  // client riêng của transaction, để phát hiện lệnh chạy ngoài transaction
+  const txCreate = jest.fn()
   let service: AuthService;
   let user: { id: string; passwordHash: string; disabled: boolean }
 
@@ -24,13 +30,21 @@ describe('AuthService', () => {
 
 
   beforeEach(async () => {
-    findUnique.mockReset();
+    jest.resetAllMocks();
     // create mock module for testing
     const module = await Test.createTestingModule({
       providers: [
         AuthService,
         { provide: JwtService, useValue: jwtService },
-        { provide: PrismaService, useValue: { user: { findUnique } } },
+        {
+          provide: PrismaService,
+          useValue: {
+            user: { findUnique, update },
+            refreshToken: { create, findUnique: findToken },
+            $transaction: (fn: (tx: unknown) => unknown) =>
+              fn({ refreshToken: { create: txCreate, updateMany } }),
+          },
+        },
       ],
     }).compile();
     service = module.get(AuthService);
@@ -113,5 +127,120 @@ describe('AuthService', () => {
 
     expect(update).not.toHaveBeenCalled();
   });
+  it('trả refresh token gốc và chỉ lưu hash vào DB', async () => {
+    findUnique.mockResolvedValue(user);
 
+    const result = await service.login({
+      email: 'admin@example.com',
+      password: 'correct-password',
+    });
+
+    const expectedHash = createHash('sha256')
+      .update(result.refresh_token)
+      .digest('hex');
+
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        tokenHash: expectedHash,
+        userId: 'user-1',
+      }),
+    });
+  });
+
+  describe('changePassword', () => {
+    const dto = {
+      oldPassword: 'correct-password',
+      newPassword: 'new-password',
+      confirmNewPassword: 'new-password',
+    };
+
+    it('lưu hash của mật khẩu mới và bỏ cờ bắt đổi mật khẩu', async () => {
+      findUnique.mockResolvedValue(user);
+
+      await service.changePassword(dto, 'user-1');
+
+      expect(update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { passwordHash: expect.any(String), mustChangePassword: false },
+      });
+      const { passwordHash } = update.mock.calls[0][0].data;
+      expect(await verify(passwordHash, 'new-password')).toBe(true);
+    });
+
+    it.each([
+      ['xác nhận không khớp', () => user, { confirmNewPassword: 'other-password' }],
+      ['sai mật khẩu cũ', () => user, { oldPassword: 'wrong-password' }],
+      ['user không tồn tại', () => null, {}],
+      ['user bị khóa', () => ({ ...user, disabled: true }), {}],
+    ])('không đổi mật khẩu khi %s', async (_name, getUser, override) => {
+      findUnique.mockResolvedValue(getUser());
+
+      await expect(
+        service.changePassword({ ...dto, ...override }, 'user-1'),
+      ).rejects.toThrow(HttpException);
+      expect(update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('refresh', () => {
+    const sha256 = (value: string) =>
+      createHash('sha256').update(value).digest('hex');
+    const storedToken = () => ({
+      id: 'token-1',
+      userId: 'user-1',
+      revokedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+      user: { disabled: false },
+    });
+
+    it('thu hồi token cũ, cấp cặp mới và giữ nguyên hạn phiên', async () => {
+      const stored = storedToken();
+      findToken.mockResolvedValue(stored);
+      updateMany.mockResolvedValue({ count: 1 });
+
+      const result = await service.refresh('old-token');
+
+      expect(findToken).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { tokenHash: sha256('old-token') } }),
+      );
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: 'token-1', revokedAt: null },
+        data: { revokedAt: expect.any(Date) },
+      });
+      expect(txCreate).toHaveBeenCalledWith({
+        data: {
+          tokenHash: sha256(result.refresh_token),
+          userId: 'user-1',
+          expiresAt: stored.expiresAt,
+        },
+      });
+      expect(create).not.toHaveBeenCalled();
+      expect(jwtService.verify(result.access_token).sub).toBe('user-1');
+    });
+
+    it.each([
+      ['không tồn tại', () => null],
+      ['đã thu hồi', () => ({ ...storedToken(), revokedAt: new Date() })],
+      ['đã hết hạn', () => ({ ...storedToken(), expiresAt: new Date(Date.now() - 1) })],
+      ['của user bị khóa', () => ({ ...storedToken(), user: { disabled: true } })],
+    ])('từ chối token %s', async (_name, getStored) => {
+      findToken.mockResolvedValue(getStored());
+      updateMany.mockResolvedValue({ count: 1 });
+
+      await expect(service.refresh('old-token')).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(txCreate).not.toHaveBeenCalled();
+    });
+
+    it('từ chối khi request khác vừa dùng token này', async () => {
+      findToken.mockResolvedValue(storedToken());
+      updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(service.refresh('old-token')).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(txCreate).not.toHaveBeenCalled();
+    });
+  });
 });

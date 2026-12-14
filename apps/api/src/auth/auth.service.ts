@@ -5,7 +5,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
 import { verify as argon2Verify, hash } from 'argon2';
 import { ChangePasswordDto } from './dto/change-password.dto';
-
+import { createHash, randomBytes } from 'crypto';
+import { Prisma } from '../generated/prisma/client';
+const SESSION_MS = 60 * 60 * 1000;
 @Injectable()
 export class AuthService {
     constructor(
@@ -31,10 +33,9 @@ export class AuthService {
         }
 
 
-        const payload = { sub: user.id, email: user.email, role: user.role, mustChangePassword: user.mustChangePassword };
-        const token = this.jwtService.sign(payload);
 
-        return { access_token: token };
+        // const payload = { sub: user.id, email: user.email, role: user.role, mustChangePassword: user.mustChangePassword };
+        return this.issueTokens(user.id, new Date(Date.now() + SESSION_MS))
     }
 
     async changePassword(data: ChangePasswordDto, userId: string) {
@@ -48,7 +49,7 @@ export class AuthService {
             throw new UnauthorizedException('Invalid email or password');
         }
 
-        
+
         const valid = await argon2Verify(user.passwordHash, data.oldPassword)
         if (!valid) {
             throw new UnauthorizedException('Invalid email or password');
@@ -58,10 +59,6 @@ export class AuthService {
             throw new BadRequestException("bad request")
         }
 
-
-
-
-
         await this.prismaService.user.update({
             where: { id: userId },
             data: {
@@ -69,5 +66,58 @@ export class AuthService {
                 mustChangePassword: false
             }
         })
+    }
+
+    async refresh(token: string) {
+        const stored = await this.prismaService.refreshToken.findUnique({
+            where: { tokenHash: this.hashToken(token) },
+            include: { user: true }
+        })
+
+        if (
+            !stored ||
+            stored.revokedAt ||
+            stored.expiresAt <= new Date() ||
+            stored.user.disabled
+        ) {
+            throw new UnauthorizedException('Invalid refresh token');
+        }
+
+        return this.prismaService.$transaction(async (tx) => {
+            const { count } = await tx.refreshToken.updateMany({
+                where: { id: stored.id, revokedAt: null },
+                data: { revokedAt: new Date() }
+            })
+
+            if (count === 0) {
+                throw new UnauthorizedException('Invalid toke')
+            }
+
+            return this.issueTokens(stored.userId, stored.expiresAt, tx);
+        })
+    }
+
+
+
+
+    private hashToken(token: string) {
+        return createHash('sha256').update(token).digest('hex');
+    }
+
+    private async issueTokens(userId: string, expiresAt: Date, db: Prisma.TransactionClient = this.prismaService) {
+        const refreshToken = randomBytes(32).toString('base64url');
+
+        await db.refreshToken.create({
+            data: {
+                tokenHash: this.hashToken(refreshToken),
+                userId,
+                expiresAt: expiresAt
+            },
+        });
+
+        return {
+            access_token: this.jwtService.sign({ sub: userId }),
+            refresh_token: refreshToken,
+        };
     }
 }
