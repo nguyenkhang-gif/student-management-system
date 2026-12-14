@@ -40,7 +40,7 @@ describe('AuthService', () => {
           provide: PrismaService,
           useValue: {
             user: { findUnique, update },
-            refreshToken: { create, findUnique: findToken },
+            refreshToken: { create, findUnique: findToken, updateMany },
             $transaction: (fn: (tx: unknown) => unknown) =>
               fn({ refreshToken: { create: txCreate, updateMany } }),
           },
@@ -241,6 +241,21 @@ describe('AuthService', () => {
         UnauthorizedException,
       );
       expect(txCreate).not.toHaveBeenCalled();
+    });
+  });
+  describe('logout', () => {
+    it('thu hồi đúng token đang dùng', async () => {
+      updateMany.mockResolvedValue({ count: 1 });
+
+      await service.logout('my-token');
+
+      expect(updateMany).toHaveBeenCalledWith({
+        where: {
+          tokenHash: createHash('sha256').update('my-token').digest('hex'),
+          revokedAt: null,
+        },
+        data: { revokedAt: expect.any(Date) },
+      });
     });
   });
 });

@@ -40,5 +40,12 @@ export class AuthController {
         return await this.authService.refresh(body.refreshToken)
     }
 
+    @Public()
+    @HttpCode(204)
+    @Post('logout')
+    async logout(@Body() body: RefreshTokenDto) {
+        return await this.authService.logout(body.refreshToken)
+    }
+
 
 }

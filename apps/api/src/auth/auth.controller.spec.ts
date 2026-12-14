@@ -14,4 +14,12 @@ describe('AuthController', () => {
     ).resolves.toEqual(tokens);
     expect(refresh).toHaveBeenCalledWith('old-token');
   });
+  it('chuyển refresh token cho service khi logout', async () => {
+    const logout = jest.fn();
+    const controller = new AuthController({ logout } as unknown as AuthService);
+
+    await controller.logout({ refreshToken: 'my-token' });
+
+    expect(logout).toHaveBeenCalledWith('my-token');
+  });
 });

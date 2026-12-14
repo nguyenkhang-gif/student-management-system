@@ -97,7 +97,12 @@ export class AuthService {
         })
     }
 
-
+    async logout(token: string) {
+        await this.prismaService.refreshToken.updateMany({
+            where: { tokenHash: this.hashToken(token), revokedAt: null },
+            data: { revokedAt: new Date() }
+        })
+    }
 
 
     private hashToken(token: string) {
