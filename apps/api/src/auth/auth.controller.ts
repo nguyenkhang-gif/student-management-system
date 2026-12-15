@@ -16,8 +16,8 @@ export class AuthController {
 
 
     @HttpCode(200)
-    @Roles(["ADMIN","LECTURER"])
-    @Get('')
+    @Roles(["ADMIN", "LECTURER","STUDENT"])
+    @Get('me')
     async check(@CurrentUser() user: any) {
         // Implement your login logic here
 
