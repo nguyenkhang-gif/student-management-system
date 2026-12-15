@@ -1,9 +1,11 @@
+import { Reflector } from '@nestjs/core';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { AllowPasswordChangePending } from './decorators/allow-password-change-pending.decorator';
 
 describe('AuthController', () => {
   it('trả cặp token mới về cho client khi refresh', async () => {
-    const tokens = { access_token: 'access', refresh_token: 'refresh' };
+    const tokens = { accessToken: 'access', refreshToken: 'refresh' };
     const refresh = jest.fn().mockResolvedValue(tokens);
     const controller = new AuthController({
       refresh,
@@ -21,5 +23,16 @@ describe('AuthController', () => {
     await controller.logout({ refreshToken: 'my-token' });
 
     expect(logout).toHaveBeenCalledWith('my-token');
+  });
+
+  it('cho người chưa đổi mật khẩu xem thông tin của mình', () => {
+    const handler = Object.getOwnPropertyDescriptor(
+      AuthController.prototype,
+      'check',
+    )!.value;
+
+    expect(
+      new Reflector().get(AllowPasswordChangePending, handler),
+    ).toBeTruthy();
   });
 });
