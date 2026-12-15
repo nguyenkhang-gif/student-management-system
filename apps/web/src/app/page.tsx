@@ -1,5 +1,7 @@
-import { redirect } from "next/navigation";
+import { requireUser } from "@/lib/session";
 
-export default function Home() {
-  redirect("/status");
+// Nothing to show here: requireUser always redirects to the login or home page.
+export default async function Home() {
+  await requireUser("/");
+  return null;
 }
