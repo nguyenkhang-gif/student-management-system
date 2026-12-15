@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { DismissibleDetails } from "@/components/dismissible-details";
 import { logout } from "@/lib/logout";
 import { CHANGE_PASSWORD_PATH, HOME_PATHS, type CurrentUser } from "@/lib/redirect-rules";
 
@@ -33,7 +34,7 @@ export function AppShell({ user, path, children }: AppShellProps) {
             {user.role === "ADMIN" ? "Tài khoản" : "Trang chủ"}
           </Link>
         </nav>
-        <details className="relative ml-auto max-w-full">
+        <DismissibleDetails className="relative ml-auto max-w-full">
           <summary className="cursor-pointer wrap-anywhere">
             {user.email} ({ROLE_NAMES[user.role]})
           </summary>
@@ -49,7 +50,7 @@ export function AppShell({ user, path, children }: AppShellProps) {
               <button className={menuItemClass}>Đăng xuất</button>
             </form>
           </div>
-        </details>
+        </DismissibleDetails>
       </header>
       <main className="px-4 py-8">{children}</main>
     </>
