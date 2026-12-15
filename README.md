@@ -2,7 +2,7 @@
 
 Hệ thống quản lý sinh viên cho trường đại học: đăng ký học phần, thời khóa biểu, điểm và GPA.
 
-Dự án cá nhân để học backend, chỉ dùng dữ liệu giả. **Đang ở mốc M0** (dựng nền): mới có API, PostgreSQL và health check. Web chưa bắt đầu.
+Dự án cá nhân để học backend, chỉ dùng dữ liệu giả. **Đang ở mốc M1** (tài khoản, đăng nhập): đã có schema, seed và health check, chưa đăng nhập được. Web chưa bắt đầu.
 
 ## Công nghệ
 
@@ -38,7 +38,11 @@ POSTGRES_PATH=/var/lib/postgresql/data
 ```dotenv
 PORT=3000
 DATABASE_URL="postgresql://app:change_me@localhost:5432/student_manage_db"
+SEED_ADMIN_EMAIL=admin@example.com
+SEED_ADMIN_PASSWORD=change_me
 ```
+
+Hai biến `SEED_ADMIN_*` là tài khoản giáo vụ đầu tiên, do seed tạo ra.
 
 ### 3. Bật database
 
@@ -52,6 +56,8 @@ docker compose up -d --wait
 cd apps/api
 npm ci
 npx prisma generate
+npx prisma migrate deploy
+npx prisma db seed
 npm run start:dev
 ```
 
@@ -73,6 +79,8 @@ Chạy trong `apps/api`:
 | `npm test` | Chạy unit test |
 | `npm run lint` | Kiểm tra và tự sửa lỗi lint |
 | `npm run build` | Build |
+| `npx prisma migrate dev` | Tạo và áp dụng migration sau khi sửa `schema.prisma` |
+| `npx prisma db seed` | Tạo giáo vụ đầu tiên, chạy lại không tạo trùng |
 | `npx prisma generate` | Sinh lại Prisma Client sau khi sửa `schema.prisma` |
 
 Chạy ở thư mục gốc:
@@ -86,7 +94,7 @@ Chạy ở thư mục gốc:
 
 ```
 apps/api/        API NestJS
-  prisma/        Schema của database
+  prisma/        Schema, migration và seed
   src/           Mỗi nghiệp vụ một module
 docs/            PRD và đề bài từng mốc
 compose.yaml     PostgreSQL cho môi trường phát triển

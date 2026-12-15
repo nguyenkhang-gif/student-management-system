@@ -8,8 +8,8 @@ Trạng thái: chưa làm · đang làm · chờ review · xong
 
 | Mốc | Nội dung | Trạng thái |
 |---|---|---|
-| [M0](M0.md) | Dựng nền dự án | đang làm |
-| [M1](M1.md) | Tài khoản, đăng nhập, phân quyền | chưa làm |
+| [M0](M0.md) | Dựng nền dự án | đang làm ([còn nợ](HANDOVER.md#còn-nợ-từ-m0)) |
+| [M1](M1.md) | Tài khoản, đăng nhập, phân quyền | đang làm |
 | [M2](M2.md) | Môn học, phòng, học kỳ | chưa làm |
 | [M3](M3.md) | Lớp học phần, thời khóa biểu | chưa làm |
 | [M4](M4.md) | Đăng ký học phần | chưa làm |
@@ -20,6 +20,8 @@ Trạng thái: chưa làm · đang làm · chờ review · xong
 Làm theo thứ tự, vì mốc sau dùng kết quả của mốc trước.
 
 ## Mở session mới
+
+Đang làm dở thì đọc [HANDOVER.md](HANDOVER.md) trước.
 
 Mở session trong thư mục này rồi nhắn, ví dụ:
 
