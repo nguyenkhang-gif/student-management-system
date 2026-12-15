@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { LoginDto } from './dto/login.dto';
 import { AuthService } from './auth.service';
 import { Public } from './decorators/public.decorator';
@@ -6,6 +6,7 @@ import { AllowPasswordChangePending } from './decorators/allow-password-change-p
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
+import { Roles } from './decorators/roles.decorator';
 
 @Controller('auth')
 export class AuthController {
@@ -13,6 +14,15 @@ export class AuthController {
     constructor(private readonly authService: AuthService) { }
 
 
+
+    @HttpCode(200)
+    @Roles(["ADMIN","LECTURER"])
+    @Get('')
+    async check(@CurrentUser() user: any) {
+        // Implement your login logic here
+
+        return user;
+    }
 
     @Public()
     @HttpCode(200)
@@ -24,7 +34,7 @@ export class AuthController {
         return result;
     }
 
-
+    @Roles(['ADMIN', 'LECTURER', 'STUDENT'])
     @AllowPasswordChangePending()
     @HttpCode(204)
     @Post('change-password')
