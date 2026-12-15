@@ -3,12 +3,7 @@ import type { ReactNode } from "react";
 import { DismissibleDetails } from "@/components/dismissible-details";
 import { logout } from "@/lib/logout";
 import { CHANGE_PASSWORD_PATH, HOME_PATHS, type CurrentUser } from "@/lib/redirect-rules";
-
-const ROLE_NAMES: Record<CurrentUser["role"], string> = {
-  ADMIN: "Giáo vụ",
-  LECTURER: "Giảng viên",
-  STUDENT: "Sinh viên",
-};
+import { ROLE_NAMES } from "@/lib/users";
 
 const menuItemClass = "block w-full px-4 py-2 text-left hover:bg-slate-100";
 

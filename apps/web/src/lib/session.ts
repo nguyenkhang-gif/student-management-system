@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { callApi, type ApiRequest, type ApiResult } from "./api";
 import { EXPIRED_LOGIN_PATH, getRedirect, LOGIN_PATH, type CurrentUser } from "./redirect-rules";
-import { ACCESS_COOKIE, REFRESH_COOKIE } from "./session-cookies";
+import { ACCESS_COOKIE, clearSessionCookies, REFRESH_COOKIE } from "./session-cookies";
 
 /** Calls the API with the visitor's access token. A missing session looks like a 401 from the API. */
 export async function callApiAsUser<T>(
@@ -40,4 +40,10 @@ export async function requireUser(path: string): Promise<CurrentUser> {
   const target = getRedirect(path, user);
   if (target) redirect(target);
   return user;
+}
+
+/** For Server Actions whose session the API rejected. */
+export async function endExpiredSession(): Promise<never> {
+  clearSessionCookies(await cookies());
+  redirect(EXPIRED_LOGIN_PATH);
 }

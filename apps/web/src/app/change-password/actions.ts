@@ -3,8 +3,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { validatePasswordChange, type PasswordErrors } from "@/lib/password-rules";
-import { EXPIRED_LOGIN_PATH, PASSWORD_CHANGED_LOGIN_PATH } from "@/lib/redirect-rules";
-import { callApiAsUser } from "@/lib/session";
+import { PASSWORD_CHANGED_LOGIN_PATH } from "@/lib/redirect-rules";
+import { callApiAsUser, endExpiredSession } from "@/lib/session";
 import { clearSessionCookies } from "@/lib/session-cookies";
 
 export interface ChangePasswordState {
@@ -31,10 +31,7 @@ export async function changePassword(
     redirect(PASSWORD_CHANGED_LOGIN_PATH);
   }
 
-  if (result.kind === "http" && result.status === 401) {
-    clearSessionCookies(await cookies());
-    redirect(EXPIRED_LOGIN_PATH);
-  }
+  if (result.kind === "http" && result.status === 401) return endExpiredSession();
   if (result.kind === "http" && result.status === 400) {
     return result.message === "Current password is incorrect"
       ? { errors: { oldPassword: "Mật khẩu hiện tại không đúng." } }
