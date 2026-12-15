@@ -7,7 +7,7 @@ export type ApiResult<T> =
   | { ok: false; kind: "http"; status: number; message: string; errors: string[] }
   | { ok: false; kind: "unreachable" };
 
-interface ApiRequest {
+export interface ApiRequest {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   body?: unknown;
   accessToken?: string;

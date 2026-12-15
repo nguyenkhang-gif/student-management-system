@@ -2,21 +2,27 @@ import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { callApi } from "./api";
+import { callApi, type ApiRequest, type ApiResult } from "./api";
 import { EXPIRED_LOGIN_PATH, getRedirect, LOGIN_PATH, type CurrentUser } from "./redirect-rules";
 import { ACCESS_COOKIE, REFRESH_COOKIE } from "./session-cookies";
 
-/** Returns null when there is no valid session. Throws when the API cannot tell. */
-export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+/** Calls the API with the visitor's access token. A missing session looks like a 401 from the API. */
+export async function callApiAsUser<T>(
+  path: string,
+  request?: Omit<ApiRequest, "accessToken">,
+): Promise<ApiResult<T>> {
   const store = await cookies();
   const accessToken = store.get(ACCESS_COOKIE)?.value;
-  if (!accessToken) {
-    // The proxy leaves a lone refresh cookie only when the API could not refresh it.
-    if (store.has(REFRESH_COOKIE)) throw new Error("Session could not be refreshed");
-    return null;
-  }
+  if (accessToken) return callApi<T>(path, { ...request, accessToken });
 
-  const result = await callApi<CurrentUser>("/auth/me", { accessToken });
+  // The proxy leaves a lone refresh cookie only when the API could not refresh it.
+  if (store.has(REFRESH_COOKIE)) return { ok: false, kind: "unreachable" };
+  return { ok: false, kind: "http", status: 401, message: "No session", errors: [] };
+}
+
+/** Returns null when there is no valid session. Throws when the API cannot tell. */
+export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+  const result = await callApiAsUser<CurrentUser>("/auth/me");
   if (result.ok) return result.data;
   if (result.kind === "http" && result.status === 401) return null;
   throw new Error("Current user could not be loaded");

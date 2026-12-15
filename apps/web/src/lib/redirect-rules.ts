@@ -7,9 +7,10 @@ export interface CurrentUser {
 
 export const LOGIN_PATH = "/login";
 export const EXPIRED_LOGIN_PATH = "/login?notice=expired";
-const CHANGE_PASSWORD_PATH = "/change-password";
+export const PASSWORD_CHANGED_LOGIN_PATH = "/login?notice=password-changed";
+export const CHANGE_PASSWORD_PATH = "/change-password";
 
-const HOME_PATHS: Record<CurrentUser["role"], string> = {
+export const HOME_PATHS: Record<CurrentUser["role"], string> = {
   ADMIN: "/admin/users",
   LECTURER: "/lecturer",
   STUDENT: "/student",
