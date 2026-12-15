@@ -16,6 +16,7 @@ describe('AuthService', () => {
   const updateMany = jest.fn()
   // client riêng của transaction, để phát hiện lệnh chạy ngoài transaction
   const txCreate = jest.fn()
+  const txUpdate = jest.fn()
   let service: AuthService;
   let user: { id: string; passwordHash: string; disabled: boolean }
 
@@ -42,7 +43,10 @@ describe('AuthService', () => {
             user: { findUnique, update },
             refreshToken: { create, findUnique: findToken, updateMany },
             $transaction: (fn: (tx: unknown) => unknown) =>
-              fn({ refreshToken: { create: txCreate, updateMany } }),
+              fn({
+                user: { update: txUpdate },
+                refreshToken: { create: txCreate, updateMany },
+              }),
           },
         },
       ],
@@ -159,12 +163,24 @@ describe('AuthService', () => {
 
       await service.changePassword(dto, 'user-1');
 
-      expect(update).toHaveBeenCalledWith({
+      expect(txUpdate).toHaveBeenCalledWith({
         where: { id: 'user-1' },
         data: { passwordHash: expect.any(String), mustChangePassword: false },
       });
-      const { passwordHash } = update.mock.calls[0][0].data;
+      expect(update).not.toHaveBeenCalled();
+      const { passwordHash } = txUpdate.mock.calls[0][0].data;
       expect(await verify(passwordHash, 'new-password')).toBe(true);
+    });
+
+    it('thu hồi mọi refresh token của user trong cùng transaction', async () => {
+      findUnique.mockResolvedValue(user);
+
+      await service.changePassword(dto, 'user-1');
+
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { userId: 'user-1', revokedAt: null },
+        data: { revokedAt: expect.any(Date) },
+      });
     });
 
     it.each([
@@ -179,6 +195,8 @@ describe('AuthService', () => {
         service.changePassword({ ...dto, ...override }, 'user-1'),
       ).rejects.toThrow(HttpException);
       expect(update).not.toHaveBeenCalled();
+      expect(txUpdate).not.toHaveBeenCalled();
+      expect(updateMany).not.toHaveBeenCalled();
     });
   });
 
