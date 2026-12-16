@@ -65,3 +65,26 @@ model Lecturer {
 
   user User @relation(fields: [userId], references: [id])
 }
+
+model Course {
+  id            String               @id @default(uuid()) @db.Uuid
+  code          String               @unique
+  name          String
+  credits       Int
+  active        Boolean              @default(true)
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  prerequisites CoursePrerequisite[] @relation("CourseToPrerequisites")
+  requiredBy     CoursePrerequisite[] @relation("PrerequisiteToCourses")
+}
+
+model CoursePrerequisite {
+  courseId       String @db.Uuid
+  prerequisiteId String @db.Uuid
+
+  course             Course @relation("CourseToPrerequisites", fields: [courseId], references: [id], onDelete: Cascade)
+  prerequisiteCourse Course @relation("PrerequisiteToCourses", fields: [prerequisiteId], references: [id], onDelete: Restrict)
+
+  @@id([courseId, prerequisiteId])
+  @@index([prerequisiteId])
+}
