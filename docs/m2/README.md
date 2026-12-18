@@ -10,6 +10,7 @@ Chi tiết hóa phần "Môn học" của [M2.md](../M2.md). Phòng học và h�
 3. [ERD.md](ERD.md): bảng, cột, ràng buộc trong database.
 4. [API.md](API.md): endpoint, mã lỗi, cách tìm vòng, khóa và test.
 5. [MIGRATION.md](MIGRATION.md): các lệnh tạo bảng, dùng ở bước 1.
+6. [STEP-2.md](STEP-2.md): hướng dẫn viết module `courses`, dùng ở bước 2.
 
 ## Các quyết định
 

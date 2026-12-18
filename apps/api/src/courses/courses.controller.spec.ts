@@ -1,0 +1,200 @@
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { App } from 'supertest/types';
+import { Reflector } from '@nestjs/core';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { CoursesController } from './courses.controller';
+import { CoursesService } from './courses.service';
+
+// Gửi request thật qua ValidationPipe, chỉ giả lập service.
+// Phân quyền không nằm ở đây, RoleGuard có test riêng.
+describe('POST /courses', () => {
+  const create = jest.fn();
+  let app: INestApplication<App>;
+
+  const valid = { code: 'CS101', name: 'Nhập môn', credits: 3 };
+  const post = (body: object) =>
+    request(app.getHttpServer()).post('/courses').send(body);
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [CoursesController],
+      providers: [{ provide: CoursesService, useValue: { create } }],
+    }).compile();
+
+    app = module.createNestApplication();
+    // giống main.ts
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidUnknownValues: true,
+        transform: true,
+      }),
+    );
+    await app.init();
+  });
+
+  beforeEach(() => create.mockReset().mockResolvedValue({ id: 'course-1' }));
+  afterAll(() => app.close());
+
+  it('trả 201 khi tạo thành công', async () => {
+    await post(valid).expect(201);
+  });
+
+  it('cắt khoảng trắng và viết hoa mã môn', async () => {
+    await post({ ...valid, code: ' cs101 ' });
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'CS101' }),
+    );
+  });
+
+  it('cắt khoảng trắng ở tên nhưng giữ nguyên hoa thường', async () => {
+    await post({ ...valid, name: '  Nhập môn  ' });
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Nhập môn' }),
+    );
+  });
+
+  it('bỏ trường lạ client gửi thêm', async () => {
+    await post({ ...valid, active: false });
+
+    expect(create).toHaveBeenCalledWith(valid);
+  });
+
+  it.each([
+    ['tín chỉ nhỏ nhất', { credits: 1 }],
+    ['tín chỉ lớn nhất', { credits: 10 }],
+    ['mã ngắn nhất, 2 ký tự', { code: 'CS' }],
+    ['mã dài nhất, 20 ký tự', { code: 'A'.repeat(20) }],
+    ['tên dài nhất, 200 ký tự', { name: 'a'.repeat(200) }],
+  ])('nhận %s', async (_name, override) => {
+    await post({ ...valid, ...override });
+
+    expect(create).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['thiếu mã', { code: undefined }],
+    ['mã là số', { code: 123 }],
+    ['mã 1 ký tự', { code: 'C' }],
+    ['mã 21 ký tự', { code: 'A'.repeat(21) }],
+    ['mã có dấu hoặc ký tự lạ', { code: 'MÔN 1!' }],
+    ['thiếu tên', { name: undefined }],
+    ['tên rỗng', { name: '' }],
+    ['tên chỉ có khoảng trắng', { name: '   ' }],
+    ['tên 201 ký tự', { name: 'a'.repeat(201) }],
+    ['thiếu tín chỉ', { credits: undefined }],
+    ['tín chỉ 0', { credits: 0 }],
+    ['tín chỉ 11', { credits: 11 }],
+    ['tín chỉ lẻ', { credits: 1.5 }],
+    ['tín chỉ là chuỗi', { credits: '3' }],
+  ])('trả 400 khi %s', async (_name, override) => {
+    await post({ ...valid, ...override }).expect(400);
+
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+// Đọc nhãn @Roles trên từng route. RoleGuard đã có test riêng,
+// ở đây chỉ kiểm tra route được gắn đúng vai trò.
+describe('Quyền của /courses', () => {
+  const rolesOf = (method: keyof CoursesController) =>
+    new Reflector().get(Roles, CoursesController.prototype[method]);
+
+  it('POST chỉ cho giáo vụ', () => {
+    expect(rolesOf('createCourse')).toEqual(['ADMIN']);
+  });
+
+  it('GET cho cả ba vai trò', () => {
+    expect(rolesOf('get')).toEqual(
+      expect.arrayContaining(['ADMIN', 'LECTURER', 'STUDENT']),
+    );
+  });
+});
+
+describe('GET /courses', () => {
+  const list = jest.fn();
+  let app: INestApplication<App>;
+  const user = { sub: 'user-1', role: 'STUDENT', mustChangePassword: false };
+
+  const get = (query: string) =>
+    request(app.getHttpServer()).get(`/courses${query}`);
+  const querySent = () => list.mock.calls[0][0];
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [CoursesController],
+      providers: [{ provide: CoursesService, useValue: { list } }],
+    }).compile();
+
+    app = module.createNestApplication();
+    // Thay cho JwtAuthGuard: gắn sẵn người đang đăng nhập.
+    app.use((req: { user?: object }, _res: unknown, next: () => void) => {
+      req.user = user;
+      next();
+    });
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidUnknownValues: true,
+        transform: true,
+      }),
+    );
+    await app.init();
+  });
+
+  beforeEach(() => list.mockReset().mockResolvedValue({ data: [], meta: {} }));
+  afterAll(() => app.close());
+
+  it('trả 200 và chuyển người đang đăng nhập xuống service', async () => {
+    await get('').expect(200);
+
+    expect(JSON.stringify(list.mock.calls[0][1])).toContain('STUDENT');
+  });
+
+  it.each([
+    ['?active=true', true],
+    ['?active=false', false],
+  ])('%s được đổi thành boolean', async (query, expected) => {
+    await get(query).expect(200);
+
+    expect(querySent().active).toBe(expected);
+  });
+
+  it('không gửi active thì không tự đặt giá trị', async () => {
+    await get('').expect(200);
+
+    expect(querySent().active).toBeUndefined();
+  });
+
+  it.each([
+    '?active=0',
+    '?active=1',
+    '?active=abc',
+    '?active=TRUE',
+    '?active=',
+  ])('trả 400 khi %s', async (query) => {
+    await get(query).expect(400);
+
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it('cắt khoảng trắng ở từ khóa tìm kiếm', async () => {
+    await get('?search=%20cs%20').expect(200);
+
+    expect(querySent().search).toBe('cs');
+  });
+
+  it('page và limit mặc định là 1 và 10', async () => {
+    await get('').expect(200);
+
+    expect(querySent()).toMatchObject({ page: 1, limit: 10 });
+  });
+
+  it.each(['?limit=101', '?page=0'])('trả 400 khi %s', async (query) => {
+    await get(query).expect(400);
+  });
+});

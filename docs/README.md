@@ -9,8 +9,8 @@ Trạng thái: chưa làm · đang làm · chờ review · xong
 | Mốc | Nội dung | Trạng thái |
 |---|---|---|
 | [M0](M0.md) | Dựng nền dự án | đang làm ([còn nợ](HANDOVER.md#còn-nợ-từ-m0)) |
-| [M1](M1.md) | Tài khoản, đăng nhập, phân quyền | đang làm |
-| [M2](M2.md) | Môn học, phòng, học kỳ | chưa làm |
+| [M1](M1.md) | Tài khoản, đăng nhập, phân quyền | API xong, web chờ PR |
+| [M2](M2.md) | Môn học, phòng, học kỳ | đang làm |
 | [M3](M3.md) | Lớp học phần, thời khóa biểu | chưa làm |
 | [M4](M4.md) | Đăng ký học phần | chưa làm |
 | [M5](M5.md) | Điểm và GPA | chưa làm |
