@@ -102,7 +102,7 @@ Bảng quy đổi, là hằng số trong code:
 ### Phân quyền
 - **AUTH-1:** Giảng viên chỉ truy cập lớp mình dạy. Sinh viên chỉ truy cập dữ liệu của mình. Kiểm tra ở BE, không dựa vào việc FE ẩn nút.
 - **AUTH-2:** Tài khoản bị vô hiệu hóa không đăng nhập và không làm mới token được.
-- **AUTH-3:** Người dùng chưa đổi mật khẩu lần đầu chỉ gọi được API đổi mật khẩu và đăng xuất.
+- **AUTH-3:** Người dùng chưa đổi mật khẩu lần đầu chỉ gọi được API đổi mật khẩu, đăng xuất và xem thông tin của chính mình (`GET /auth/me`).
 
 ## 6. Mô hình dữ liệu (mức khái niệm)
 
