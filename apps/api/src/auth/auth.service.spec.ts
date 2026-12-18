@@ -65,7 +65,7 @@ describe('AuthService', () => {
     })
 
     const payload = await jwtService.verify<{ sub: string }>(
-      result.access_token
+      result.accessToken
     )
 
     expect(payload.sub).toBe('user-1')
@@ -140,7 +140,7 @@ describe('AuthService', () => {
     });
 
     const expectedHash = createHash('sha256')
-      .update(result.refresh_token)
+      .update(result.refreshToken)
       .digest('hex');
 
     expect(create).toHaveBeenCalledWith({
@@ -181,6 +181,19 @@ describe('AuthService', () => {
         where: { userId: 'user-1', revokedAt: null },
         data: { revokedAt: expect.any(Date) },
       });
+    });
+
+    it('báo 400 khi sai mật khẩu cũ', async () => {
+      findUnique.mockResolvedValue(user);
+
+      await expect(
+        service.changePassword(
+          { ...dto, oldPassword: 'wrong-password' },
+          'user-1',
+        ),
+      ).rejects.toThrow(
+        new BadRequestException('Current password is incorrect'),
+      );
     });
 
     it.each([
@@ -227,13 +240,13 @@ describe('AuthService', () => {
       });
       expect(txCreate).toHaveBeenCalledWith({
         data: {
-          tokenHash: sha256(result.refresh_token),
+          tokenHash: sha256(result.refreshToken),
           userId: 'user-1',
           expiresAt: stored.expiresAt,
         },
       });
       expect(create).not.toHaveBeenCalled();
-      expect(jwtService.verify(result.access_token).sub).toBe('user-1');
+      expect(jwtService.verify(result.accessToken).sub).toBe('user-1');
     });
 
     it.each([

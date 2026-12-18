@@ -17,6 +17,7 @@ export class AuthController {
 
     @HttpCode(200)
     @Roles(["ADMIN", "LECTURER","STUDENT"])
+    @AllowPasswordChangePending()
     @Get('me')
     async check(@CurrentUser() user: any) {
         // Implement your login logic here
@@ -27,7 +28,7 @@ export class AuthController {
     @Public()
     @HttpCode(200)
     @Post('login')
-    async login(@Body() body: LoginDto): Promise<{ access_token: string }> {
+    async login(@Body() body: LoginDto): Promise<{ accessToken: string; refreshToken: string }> {
         // Implement your login logic here
         const result = await this.authService.login(body);
 

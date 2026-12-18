@@ -1,5 +1,5 @@
 
-import { BadRequestException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt/dist/jwt.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
@@ -52,7 +52,7 @@ export class AuthService {
 
         const valid = await argon2Verify(user.passwordHash, data.oldPassword)
         if (!valid) {
-            throw new NotFoundException('Invalid email or password');
+            throw new BadRequestException('Current password is incorrect');
         }
 
         if (data.newPassword !== data.confirmNewPassword || data.newPassword === data.oldPassword) {
@@ -131,8 +131,8 @@ export class AuthService {
         });
 
         return {
-            access_token: this.jwtService.sign({ sub: userId }),
-            refresh_token: refreshToken,
+            accessToken: this.jwtService.sign({ sub: userId }),
+            refreshToken,
         };
     }
 }
