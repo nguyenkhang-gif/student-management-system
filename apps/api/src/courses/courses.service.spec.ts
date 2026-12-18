@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -9,6 +9,8 @@ describe('CoursesService', () => {
   const create = jest.fn();
   const findMany = jest.fn();
   const count = jest.fn();
+  const findFirst = jest.fn();
+  const update = jest.fn();
   let service: CoursesService;
 
   const input = { code: 'CS101', name: 'Nhập môn', credits: 3 };
@@ -19,7 +21,9 @@ describe('CoursesService', () => {
 
     // Dùng chung một client giả trong và ngoài transaction,
     // nên đổi cách viết create mà kết quả không đổi thì test vẫn qua.
-    const client = { course: { findUnique, create, findMany, count } };
+    const client = {
+      course: { findUnique, findFirst, create, findMany, count, update },
+    };
     const module = await Test.createTestingModule({
       providers: [
         CoursesService,
@@ -161,6 +165,146 @@ describe('CoursesService', () => {
           hasPrevPage: true,
         },
       });
+    });
+  });
+
+  describe('getWithId', () => {
+    // Dạng Prisma trả về khi select qua bảng nối CoursePrerequisite.
+    const stored = (active: boolean) => ({
+      id: 'cs102',
+      code: 'CS102',
+      name: 'Kỹ thuật lập trình',
+      credits: 3,
+      active,
+      prerequisites: [
+        {
+          prerequisiteCourse: { id: 'cs101', code: 'CS101', name: 'Nhập môn' },
+        },
+      ],
+      requiredBy: [
+        { course: { id: 'cs201', code: 'CS201', name: 'Cấu trúc dữ liệu' } },
+      ],
+    });
+
+    // Database giả: chỉ trả môn khi khớp id, và khớp active nếu service có lọc.
+    const databaseHas = (course: ReturnType<typeof stored> | null) => {
+      const find = ({ where }: { where: { id?: string; active?: boolean } }) =>
+        Promise.resolve(
+          course &&
+            (where.id === undefined || where.id === course.id) &&
+            (where.active === undefined || where.active === course.active)
+            ? course
+            : null,
+        );
+      findUnique.mockImplementation(find);
+      findFirst.mockImplementation(find);
+    };
+
+    it('trả 404 khi không có môn', async () => {
+      databaseHas(null);
+
+      await expect(
+        service.getWithId('cs102', { role: 'ADMIN' } as never),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it.each(['STUDENT', 'LECTURER'])(
+      '%s xem môn ngừng dùng thì cũng nhận 404',
+      async (role) => {
+        databaseHas(stored(false));
+
+        await expect(
+          service.getWithId('cs102', { role } as never),
+        ).rejects.toThrow(NotFoundException);
+      },
+    );
+
+    it('ADMIN xem được môn ngừng dùng', async () => {
+      databaseHas(stored(false));
+
+      await expect(
+        service.getWithId('cs102', { role: 'ADMIN' } as never),
+      ).resolves.toMatchObject({ code: 'CS102', active: false });
+    });
+
+    it('STUDENT xem được môn đang dùng', async () => {
+      databaseHas(stored(true));
+
+      await expect(
+        service.getWithId('cs102', { role: 'STUDENT' } as never),
+      ).resolves.toMatchObject({ code: 'CS102' });
+    });
+
+    it('trả tiên quyết và môn cần nó dạng phẳng, đúng chiều', async () => {
+      databaseHas(stored(true));
+
+      const result = await service.getWithId('cs102', {
+        role: 'ADMIN',
+      } as never);
+
+      expect(result.prerequisites).toEqual([
+        { id: 'cs101', code: 'CS101', name: 'Nhập môn' },
+      ]);
+      expect(result.requiredBy).toEqual([
+        { id: 'cs201', code: 'CS201', name: 'Cấu trúc dữ liệu' },
+      ]);
+    });
+  });
+
+  describe('update', () => {
+    const notFound = () =>
+      new Prisma.PrismaClientKnownRequestError('Record not found', {
+        code: 'P2025',
+        clientVersion: 'test',
+      });
+    const dataSent = () =>
+      (update.mock.calls[0] as [{ data: Record<string, unknown> }])[0].data;
+
+    it('sửa đúng môn và trả về môn sau khi sửa', async () => {
+      const saved = { id: 'cs101', code: 'CS101', name: 'Mới', credits: 4 };
+      update.mockResolvedValue(saved);
+
+      await expect(
+        service.update('cs101', { name: 'Mới', credits: 4 }),
+      ).resolves.toEqual(saved);
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'cs101' } }),
+      );
+      expect(dataSent()).toMatchObject({ name: 'Mới', credits: 4 });
+    });
+
+    it('chỉ gửi tên thì không đụng tới tín chỉ', async () => {
+      update.mockResolvedValue({});
+
+      await service.update('cs101', { name: 'Mới' } as never);
+
+      // undefined thì Prisma bỏ qua, null thì Prisma ghi null
+      expect(dataSent().credits).toBeUndefined();
+    });
+
+    it('không bao giờ sửa mã môn, kể cả khi lọt vào dữ liệu', async () => {
+      update.mockResolvedValue({});
+
+      await service.update('cs101', { name: 'Mới', code: 'HACK' } as never);
+
+      expect(dataSent()).not.toHaveProperty('code');
+    });
+
+    it('trả 404 khi không có môn (P2025)', async () => {
+      update.mockRejectedValue(notFound());
+
+      await expect(
+        service.update('cs101', { name: 'Mới' } as never),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('không che lỗi khác thành 404', async () => {
+      const error = new Error('mất kết nối database');
+      update.mockRejectedValue(error);
+
+      await expect(
+        service.update('cs101', { name: 'Mới' } as never),
+      ).rejects.toBe(error);
     });
   });
 });
