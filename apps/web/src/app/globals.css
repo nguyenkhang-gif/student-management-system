@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-source-sans), sans-serif;
+  --font-heading: var(--font-source-serif), serif;
+}
+
+/* Design tokens. Their meaning and rules are described in DESIGN.md. */
+@theme {
+  /* Surfaces */
+  --color-canvas: #f4f6f4;
+  --color-surface: #ffffff;
+  --color-hover: #f0f4f1;
+
+  /* Text */
+  --color-ink: #17201b;
+  --color-ink-muted: #56615a;
+
+  /* Lines */
+  --color-line: #e1e6e2;
+  --color-rule: #17201b;
+  --color-control: #7c8a81;
+
+  /* Actions */
+  --color-accent: #1d5a43;
+  --color-accent-hover: #164735;
+  --color-accent-soft: #dcebe2;
+  --color-danger: #a32a22;
+  --color-danger-hover: #83211b;
+
+  /* Status: soft background with matching text */
+  --color-success-soft: #dff0e6;
+  --color-success-ink: #14523a;
+  --color-warning-soft: #fdebc0;
+  --color-warning-ink: #6f4700;
+  --color-neutral-soft: #eaecea;
+  --color-neutral-ink: #4c564f;
+
+  /* Roles */
+  --color-role-all: #cfe3d7;
+  --color-role-student: #cddff7;
+  --color-role-lecturer: #fbd98a;
+  --color-role-admin: #f6c6dc;
+
+  /* Type */
+  --text-title: 1.875rem;
+  --text-title--line-height: 1.2;
+  --text-section: 1.125rem;
+  --text-section--line-height: 1.3;
+
+  /* Shape */
+  --radius-control: 6px;
+  --radius-panel: 8px;
+  --shadow-floating: 0 8px 24px rgb(23 32 27 / 0.1);
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  @apply bg-canvas text-ink;
+}
+
+@layer base {
+  h1,
+  h2 {
+    @apply font-heading;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
