@@ -1,12 +1,12 @@
 # Handover
 
-Cập nhật: 2026-12-22. Nhánh: `feat/m2-catalog` (**chưa push lần nào**). Đang ở **M2, bước 4**: gắn `prerequisiteIds` vào tạo và sửa môn, kèm khóa.
+Cập nhật: 2026-12-26. Nhánh: `feat/m2-catalog` (đã push, chưa mở PR). Đang ở **M2, bước 5**: còn phần xóa môn (`DELETE /courses/:id`).
 
 Trạng thái dưới đây có thể đã cũ, nên kiểm tra `git status`, code và test trước khi tin.
 
 ## Mở session mới
 
-> Đọc docs/HANDOVER.md, docs/README.md và docs/m2/README.md. Tôi đang làm M2 bước 4: thêm `prerequisiteIds` vào POST và PATCH `/courses`, chạy trong transaction có khóa. Hướng dẫn và review, không tự sửa code.
+> Đọc docs/HANDOVER.md, docs/README.md và docs/m2/README.md. Tôi đang làm M2 bước 5: viết DELETE `/courses/:id`. Hướng dẫn và review, không tự sửa code.
 
 - Trả lời bằng tiếng Việt. Người học tự viết backend; Claude giao đề, review, viết test để người học đọc. **Không sửa code khi chưa được yêu cầu rõ ràng.**
 - Review: nêu lỗ hổng, vì sao sai và hướng sửa. Người học tự sửa.
@@ -28,28 +28,34 @@ Trạng thái dưới đây có thể đã cũ, nên kiểm tra `git status`, co
   - `GET /courses/:id`: kèm `prerequisites` và `requiredBy` dạng mảng phẳng. Môn ngừng dùng trả 404 với người không phải ADMIN.
   - `PATCH /courses/:id`: chỉ `name`, `credits`. Dùng `@ValidateIf((_, v) => v !== undefined)` thay `@IsOptional()` để `null` bị 400. Bắt `P2025` thành 404.
 - **M2 bước 3:** `407469d`. Hàm thuần `hasCycle(courseId, newPrereqIds, edges)` trong `src/courses/prerequisite-cycle.ts`, DFS bằng stack và `visited`. 18 test qua.
+- **M2 bước 4:** `aeca64f`. `prerequisiteIds` trong POST và PATCH, chạy trong `$transaction` có khóa `pg_advisory_xact_lock(1000)`. **Mọi thao tác đổi tiên quyết hoặc `active` phải dùng đúng số 1000.** 133 test courses qua.
+  - PATCH: `undefined` là giữ nguyên, `[]` là xóa hết, nên không được viết `?? []`.
+  - Tìm vòng bằng `findMany` mọi cặp rồi gọi `hasCycle`. Đổi sang recursive CTE để sau, xem issue #11.
+- **M2 bước 5, phần 1:** `ab4b2ec`. PATCH nhận `active`, đúng COU-6 và COU-7, lỗi 409 kèm mã môn. 147 test courses qua. Tách thành endpoint riêng hay không: issue #12.
 - `f75c095`: merge `origin/main` (gồm PR #6) vào `feat/m2-catalog`.
 - **Seed dev:** `prisma/seed-dev.ts` có 8 môn (`CS101`, `CS102`, `CS201`, `CS202`, `CS301`, `MA101`, `MA102`, `CS199` ngừng dùng) và 7 cặp tiên quyết, dùng `upsert`. Chạy trong `apps/api`: `npx tsx prisma/seed-dev.ts`.
 
 ## Việc tiếp theo
 
-1. **Bước 4**, theo [m2/API.md](m2/API.md) mục 1 và 3:
-   - DTO: `prerequisiteIds?: string[]` với `@IsArray()`, `@IsUUID('4', { each: true })`, `@ArrayUnique()`. PATCH: không gửi thì giữ nguyên, gửi `[]` thì xóa hết.
-   - Service, trong `$transaction(async (tx) => ...)`, đúng thứ tự: lấy `pg_advisory_xact_lock` bằng `tx.$executeRaw` → kiểm tra môn tiên quyết tồn tại và đang dùng (400) → PATCH thì `findMany` mọi cặp rồi gọi `hasCycle` (409) → lưu (`deleteMany` cặp cũ, `createMany` cặp mới). Mọi lệnh dùng `tx`.
-   - Gợi ý làm POST trước (môn mới không thể tạo vòng), rồi PATCH.
-   - **Chưa chốt:** API.md đòi 409 nêu đường đi của vòng (`CS101 → CS201 → CS101`), còn `hasCycle` chỉ trả boolean. Claude đề xuất tạm trả câu chung, làm đường đi sau.
-2. Bước 5 đến 8: ngừng dùng, dùng lại, xóa → integration test (issue #10) → seed ít nhất 10 môn (đang có 8) → trang web.
-3. Chưa bàn: PRD phòng học và học kỳ (phần còn lại của M2).
+1. **Dọn `courses.controller.ts`:** xóa khối `@Post("") updateWithId` (khai báo `POST /courses` lần thứ hai, không bao giờ chạy) và `console.log("mail")`. Trong `courses.service.ts`, `update` còn lấy khóa hai lần (vô hại), bỏ lần thứ hai trong khối `prereIds`.
+2. **Bước 5, phần còn lại**, theo COU-8 trong [m2/PRD.md](m2/PRD.md):
+   - DELETE: 204. Còn môn nào cần nó, kể cả môn đã ngừng dùng, thì 409 kèm mã môn. Không có môn thì 404.
+   - Lấy khóa `1000` trước khi đọc.
+3. `GET` đang lệch với [m2/API.md](m2/API.md): danh sách phải kèm `prerequisites`; `requiredBy` chỉ trả cho giáo vụ.
+4. Bước 6 đến 8: integration test (issue #10) → seed ít nhất 10 môn (đang có 8) → trang web.
+5. **Chưa chốt:** API.md đòi 409 nêu đường đi của vòng (`CS101 → CS201 → CS101`), còn `hasCycle` chỉ trả boolean. Đang tạm trả câu chung.
+6. Chưa bàn: PRD phòng học và học kỳ (phần còn lại của M2).
 
 ## Việc nhỏ còn treo
 
-- **Push** `feat/m2-catalog`. `main` đã có 12 commit mới hơn (PR #9), nên merge `origin/main` trước khi mở PR.
+- `app.controller.spec.ts` hỏng từ trước: test mẫu chưa cung cấp `PrismaService` cho `AppService`.
+- `main` có 12 commit mới hơn (PR #9), nên merge `origin/main` trước khi mở PR.
 - Lint chưa sạch: nhiều lỗi prettier, khoảng 25 lỗi `no-unsafe` / `unnecessary-assertion` trong các file spec Claude viết. Người học để sau.
-- `courses.service.ts` còn import thừa: `dmmfToRuntimeDataModel`, `PaginationQueryDto`, `GetCourseWithId`. `list-course.dto.ts` còn trường thừa `name!: boolean`.
+- `list-course.dto.ts` còn trường thừa `name!: boolean`.
 - Chưa chốt: ADMIN không gửi `active` thì thấy gì; PATCH body rỗng `{}`; có ẩn môn ngừng dùng trong `requiredBy` không; ghi quy ước "API dùng camelCase" vào PRD.
 - M1: ô integration test trong M1.md (chuyển sang issue #10); thử web bằng tài khoản giáo vụ thật.
 
-Issue mở: #3 (argon2), #4 (dọn refresh token), #7 (`CHECK` với Prisma), #8 (Prisma 8 sau MVP), #10 (integration test với PostgreSQL thật).
+Issue mở: #3 (argon2), #4 (dọn refresh token), #7 (`CHECK` với Prisma), #8 (Prisma 8 sau MVP), #10 (integration test với PostgreSQL thật), #11 (tìm vòng bằng CTE), #12 (tách endpoint ngừng dùng môn).
 
 ## Web
 
