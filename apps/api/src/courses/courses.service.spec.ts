@@ -1,4 +1,8 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -11,6 +15,10 @@ describe('CoursesService', () => {
   const count = jest.fn();
   const findFirst = jest.fn();
   const update = jest.fn();
+  const createMany = jest.fn();
+  const deleteMany = jest.fn();
+  const findEdges = jest.fn();
+  const $executeRaw = jest.fn();
   let service: CoursesService;
 
   const input = { code: 'CS101', name: 'Nhập môn', credits: 3 };
@@ -18,11 +26,15 @@ describe('CoursesService', () => {
   beforeEach(async () => {
     jest.resetAllMocks();
     findUnique.mockResolvedValue(null); // mặc định: chưa có môn nào trùng mã
+    count.mockResolvedValue(0);
+    findEdges.mockResolvedValue([]); // mặc định: chưa có cặp tiên quyết nào
 
     // Dùng chung một client giả trong và ngoài transaction,
     // nên đổi cách viết create mà kết quả không đổi thì test vẫn qua.
     const client = {
       course: { findUnique, findFirst, create, findMany, count, update },
+      coursePrerequisite: { createMany, deleteMany, findMany: findEdges },
+      $executeRaw,
     };
     const module = await Test.createTestingModule({
       providers: [
@@ -47,7 +59,7 @@ describe('CoursesService', () => {
 
       await expect(service.create(input)).resolves.toEqual(saved);
       expect(create).toHaveBeenCalledWith(
-        expect.objectContaining({ data: input }),
+        expect.objectContaining({ data: expect.objectContaining(input) }),
       );
     });
 
@@ -69,6 +81,99 @@ describe('CoursesService', () => {
       create.mockRejectedValue(error);
 
       await expect(service.create(input)).rejects.toBe(error);
+    });
+  });
+
+  describe('create kèm prerequisiteIds', () => {
+    // Database giả: hai môn đang dùng, một môn ngừng dùng.
+    const courses = [
+      { id: 'cs101', code: 'CS101', active: true },
+      { id: 'ma101', code: 'MA101', active: true },
+      { id: 'cs199', code: 'CS199', active: false },
+    ];
+    type Query = { where?: { id?: { in?: string[] }; active?: boolean } };
+    const search = ({ where }: Query = {}) =>
+      courses.filter(
+        (c) =>
+          (!where?.id?.in || where.id.in.includes(c.id)) &&
+          (where?.active === undefined || where.active === c.active),
+      );
+
+    // Chỉ có $transaction: lệnh nào gọi this.prismaService thay vì tx sẽ hỏng.
+    const txOnly = () =>
+      new CoursesService({
+        $transaction: (fn: (tx: unknown) => unknown) =>
+          fn({
+            course: { create, count, findMany },
+            coursePrerequisite: { createMany },
+            $executeRaw,
+          }),
+      } as never);
+
+    // Chấp nhận cả hai cách lưu: nested create hoặc coursePrerequisite.createMany.
+    const savedIds = () => {
+      const nested = create.mock.calls[0]?.[0].data.prerequisites;
+      const rows =
+        nested?.create ??
+        nested?.createMany?.data ??
+        createMany.mock.calls[0]?.[0].data ??
+        [];
+      return rows.map((r: { prerequisiteId: string }) => r.prerequisiteId);
+    };
+
+    beforeEach(() => {
+      count.mockImplementation((q: Query) => Promise.resolve(search(q).length));
+      findMany.mockImplementation((q: Query) => Promise.resolve(search(q)));
+      create.mockResolvedValue({ id: 'new', ...input, active: true });
+    });
+
+    it.each([
+      ['không gửi', {}],
+      ['gửi []', { prerequisiteIds: [] }],
+    ])('%s thì tạo môn không có tiên quyết', async (_name, extra) => {
+      await service.create({ ...input, ...extra } as never);
+
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(savedIds()).toEqual([]);
+    });
+
+    it('lưu đủ các môn tiên quyết đang dùng', async () => {
+      await txOnly().create({
+        ...input,
+        prerequisiteIds: ['cs101', 'ma101'],
+      } as never);
+
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(savedIds()).toEqual(['cs101', 'ma101']);
+    });
+
+    // Mỗi danh sách có một id đúng, để bắt lỗi chỉ kiểm tra "có tìm thấy môn nào không".
+    it.each([
+      ['không tồn tại', ['cs101', 'missing']],
+      ['đã ngừng dùng', ['cs101', 'cs199']],
+    ])(
+      'trả 400 và không tạo môn khi có tiên quyết %s',
+      async (_name, prerequisiteIds) => {
+        await expect(
+          txOnly().create({ ...input, prerequisiteIds } as never),
+        ).rejects.toThrow(BadRequestException);
+
+        expect(create).not.toHaveBeenCalled();
+      },
+    );
+
+    // Đọc trước khi lấy khóa thì môn có thể bị ngừng dùng ngay sau khi kiểm tra.
+    it('lấy khóa trước khi kiểm tra môn tiên quyết', async () => {
+      await txOnly().create({ ...input, prerequisiteIds: ['cs101'] } as never);
+
+      expect(JSON.stringify($executeRaw.mock.calls[0])).toContain(
+        'pg_advisory_xact_lock',
+      );
+      const firstRead = Math.min(
+        ...count.mock.invocationCallOrder,
+        ...findMany.mock.invocationCallOrder,
+      );
+      expect($executeRaw.mock.invocationCallOrder[0]).toBeLessThan(firstRead);
     });
   });
 
@@ -305,6 +410,142 @@ describe('CoursesService', () => {
       await expect(
         service.update('cs101', { name: 'Mới' } as never),
       ).rejects.toBe(error);
+    });
+
+    describe('kèm prerequisiteIds', () => {
+      // Database giả: cs201 → cs102 → cs101 (mũi tên là "cần"), cs199 ngừng dùng.
+      const courses = [
+        { id: 'cs101', active: true },
+        { id: 'cs102', active: true },
+        { id: 'cs201', active: true },
+        { id: 'ma101', active: true },
+        { id: 'cs199', active: false },
+      ];
+      const edges = [
+        { courseId: 'cs102', prerequisiteId: 'cs101' },
+        { courseId: 'cs201', prerequisiteId: 'cs102' },
+      ];
+      type Query = { where?: { id?: { in?: string[] }; active?: boolean } };
+      const search = ({ where }: Query = {}) =>
+        courses.filter(
+          (c) =>
+            (!where?.id?.in || where.id.in.includes(c.id)) &&
+            (where?.active === undefined || where.active === c.active),
+        );
+
+      // Chỉ có $transaction: lệnh nào gọi this.prismaService thay vì tx sẽ hỏng.
+      const patch = (id: string, data: object) =>
+        new CoursesService({
+          $transaction: (fn: (tx: unknown) => unknown) =>
+            fn({
+              course: { update, count, findMany },
+              coursePrerequisite: {
+                createMany,
+                deleteMany,
+                findMany: findEdges,
+              },
+              $executeRaw,
+            }),
+        } as never).update(id, data as never);
+
+      // Chấp nhận cả hai cách lưu: viết lồng trong course.update,
+      // hoặc gọi riêng coursePrerequisite.deleteMany và createMany.
+      type Rows = { prerequisiteId: string }[];
+      const nested = () =>
+        dataSent().prerequisites as
+          | {
+              deleteMany?: object;
+              create?: Rows;
+              createMany?: { data: Rows };
+            }
+          | undefined;
+      const oldPairsDeleted = () =>
+        nested()?.deleteMany !== undefined || deleteMany.mock.calls.length > 0;
+      const savedIds = () => {
+        const calls = createMany.mock.calls as [{ data: Rows }][];
+        const rows =
+          nested()?.create ??
+          nested()?.createMany?.data ??
+          calls[0]?.[0].data ??
+          [];
+        return rows.map((r) => r.prerequisiteId);
+      };
+
+      beforeEach(() => {
+        count.mockImplementation((q: Query) =>
+          Promise.resolve(search(q).length),
+        );
+        findMany.mockImplementation((q: Query) => Promise.resolve(search(q)));
+        findEdges.mockResolvedValue(edges);
+        update.mockResolvedValue({});
+      });
+
+      // Coi "không gửi" như [] thì chỉ sửa tên cũng làm mất hết tiên quyết.
+      it('không gửi thì giữ nguyên tiên quyết cũ', async () => {
+        await patch('cs201', { name: 'Mới' });
+
+        expect(update).toHaveBeenCalledTimes(1);
+        expect(oldPairsDeleted()).toBe(false);
+        expect(savedIds()).toEqual([]);
+      });
+
+      it('gửi [] thì xóa hết tiên quyết cũ', async () => {
+        await patch('cs201', { prerequisiteIds: [] });
+
+        expect(oldPairsDeleted()).toBe(true);
+        expect(savedIds()).toEqual([]);
+      });
+
+      it('thay danh sách cũ bằng danh sách mới', async () => {
+        await patch('cs201', { prerequisiteIds: ['cs101', 'ma101'] });
+
+        expect(oldPairsDeleted()).toBe(true);
+        expect(savedIds()).toEqual(['cs101', 'ma101']);
+      });
+
+      // Mỗi danh sách có một id đúng, để bắt lỗi chỉ kiểm tra "có tìm thấy môn nào không".
+      it.each([
+        ['không tồn tại', ['cs101', 'missing']],
+        ['đã ngừng dùng', ['cs101', 'cs199']],
+      ])(
+        'trả 400 và không lưu khi có tiên quyết %s',
+        async (_name, prerequisiteIds) => {
+          await expect(patch('cs201', { prerequisiteIds })).rejects.toThrow(
+            BadRequestException,
+          );
+
+          expect(update).not.toHaveBeenCalled();
+          expect(deleteMany).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([
+        ['cần chính nó', 'cs101', ['cs101']],
+        ['vòng hai môn', 'cs101', ['cs102']],
+        ['vòng ba môn', 'cs101', ['ma101', 'cs201']],
+      ])('trả 409 và không lưu khi %s', async (_name, id, prerequisiteIds) => {
+        await expect(patch(id, { prerequisiteIds })).rejects.toThrow(
+          ConflictException,
+        );
+
+        expect(update).not.toHaveBeenCalled();
+        expect(deleteMany).not.toHaveBeenCalled();
+      });
+
+      // Đọc trước khi lấy khóa thì hai người sửa cùng lúc vẫn tạo được vòng.
+      it('lấy khóa trước khi đọc môn và các cặp', async () => {
+        await patch('cs201', { prerequisiteIds: ['cs101'] });
+
+        expect(JSON.stringify($executeRaw.mock.calls[0])).toContain(
+          'pg_advisory_xact_lock',
+        );
+        const firstRead = Math.min(
+          ...count.mock.invocationCallOrder,
+          ...findMany.mock.invocationCallOrder,
+          ...findEdges.mock.invocationCallOrder,
+        );
+        expect($executeRaw.mock.invocationCallOrder[0]).toBeLessThan(firstRead);
+      });
     });
   });
 });

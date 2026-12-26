@@ -1,12 +1,10 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCourseDto } from './dto/create-course.dto';
 import { Prisma } from '../generated/prisma/client';
 import { ListCoursesQueryDto } from './dto/list-course.dto';
-import { dmmfToRuntimeDataModel } from '@prisma/client/runtime/client';
-import { PaginationQueryDto } from '../users/dto/pagination-query.dto';
-import { GetCourseWithId } from './dto/get-with-id.dto';
 import { UpdateCourseDto } from './dto/update-with-id.dto';
+import { hasCycle } from './prerequisite-cycle';
 
 @Injectable()
 export class CoursesService {
@@ -15,30 +13,43 @@ export class CoursesService {
         private readonly prismaService: PrismaService
     ) { }
 
-    async create(data: CreateCourseDto) {
-        try {
-            return await this.prismaService.course.create({
-                data: {
-                    name: data.name,
-                    code: data.code,
-                    credits: data.credits
-                }
-            })
-        } catch (error) {
-            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-                throw new ConflictException('code already exists')
-            }
-            throw error
-        }
-    }
     async update(id: string, data: UpdateCourseDto) {
         try {
-            return await this.prismaService.course.update({
-                where: { id },
-                data: {
-                    name: data.name,
-                    credits: data.credits
+
+            const prereIds = data?.prerequisiteIds;
+
+
+            return await this.prismaService.$transaction(async (ctx) => {
+                if (prereIds !== undefined) {
+                    // TODO: tạo 1 pg_xact
+                    await ctx.$executeRaw`SELECT pg_advisory_xact_lock(1000)`;
+                    if (prereIds.length > 0) {
+                        const found = await ctx.course.count({
+                            where: { id: { in: prereIds }, active: true }
+                        })
+                        if (found !== prereIds.length) {
+                            throw new BadRequestException('not found prereIds')
+                        }
+                    }
+
+                    const edges = await ctx.coursePrerequisite.findMany()
+                    if (hasCycle(id, prereIds, edges)) {
+                        throw new ConflictException(' this create a cycle')
+                    }
+
                 }
+                return ctx.course.update({
+                    where: { id },
+                    data: {
+                        name: data.name,
+                        credits: data.credits,
+                        prerequisites: prereIds && {
+                            deleteMany: {},
+                            create: prereIds.map(itemId => ({ prerequisiteId: itemId }))
+                        }
+                    }
+                })
+
             })
         } catch (error) {
             if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
@@ -145,5 +156,42 @@ export class CoursesService {
             prerequisites: course.prerequisites.map((p) => p.prerequisiteCourse),
             requiredBy: course.requiredBy.map((r) => r.course),
         };
+    }
+
+
+
+    async create(data: CreateCourseDto) {
+        const prereIds = data.prerequisiteIds ?? []
+        try {
+
+
+            return await this.prismaService.$transaction(async (ctx) => {
+                await ctx.$executeRaw`SELECT pg_advisory_xact_lock(1000)`;
+                if (prereIds.length > 0) {
+                    const found = await ctx.course.count({
+                        where: { id: { in: prereIds }, active: true }
+                    })
+                    if (found !== prereIds.length) {
+                        throw new BadRequestException('not found prereIds')
+                    }
+                }
+
+                return ctx.course.create({
+                    data: {
+                        name: data.name,
+                        code: data.code,
+                        credits: data.credits,
+                        prerequisites: {
+                            create: prereIds.map(itemId => ({ prerequisiteId: itemId }))
+                        }
+                    }
+                })
+            })
+        } catch (error) {
+            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+                throw new ConflictException('code already exists')
+            }
+            throw error
+        }
     }
 }

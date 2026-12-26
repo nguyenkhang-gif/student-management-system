@@ -20,8 +20,6 @@ export class CoursesController {
     return await this.coursesService.create(data)
   }
 
-
-
   @HttpCode(200)
   @Roles(["ADMIN", "LECTURER", "STUDENT"])
   @Get()
@@ -41,6 +39,13 @@ export class CoursesController {
   @Roles(["ADMIN"])
   @Patch(":id")
   async update(@Param() { id }: GetCourseWithId, @Body() data: UpdateCourseDto) {
+    return this.coursesService.update(id, data)
+  }
+
+  @HttpCode(200)
+  @Roles(["ADMIN"])
+  @Post("")
+  async updateWithId(@Param() { id }: GetCourseWithId, @Body() data: UpdateCourseDto) {
     return this.coursesService.update(id, data)
   }
 }

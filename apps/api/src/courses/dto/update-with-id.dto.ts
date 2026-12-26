@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { ArrayUnique, IsArray, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 const ifSent = ValidateIf((_, value) => value !== undefined);
 
 
@@ -11,7 +11,7 @@ export class UpdateCourseDto {
     )
     @MaxLength(200)
     @IsString()
-    @IsNotEmpty()  
+    @IsNotEmpty()
     name!: string
 
     @ifSent
@@ -19,4 +19,12 @@ export class UpdateCourseDto {
     @Min(1)
     @Max(10)
     credits!: number;
+
+
+
+    @ValidateIf((_, value) => value !== undefined)
+    @IsArray()
+    @ArrayUnique()
+    @IsUUID('4', { each: true })
+    prerequisiteIds?: string[]
 }

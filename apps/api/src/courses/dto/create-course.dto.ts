@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsIn, IsInt, IsNotEmpty, IsNumber, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayUnique, IsArray, IsIn, IsInt, IsNotEmpty, IsNumber, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 export class CreateCourseDto {
     @Transform(({ value }: { value: unknown }) =>
         typeof value === 'string' ? value.trim().toUpperCase() : value,
@@ -15,6 +15,13 @@ export class CreateCourseDto {
     @IsString()
     @IsNotEmpty()
     name!: string
+
+
+    @ValidateIf((_, value) => value !== undefined)
+    @IsArray()
+    @ArrayUnique()
+    @IsUUID('4', { each: true })
+    prerequisiteIds?: string[]
 
     @IsInt()
     @Min(1)

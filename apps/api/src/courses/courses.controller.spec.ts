@@ -96,6 +96,34 @@ describe('POST /courses', () => {
 
     expect(create).not.toHaveBeenCalled();
   });
+
+  describe('prerequisiteIds', () => {
+    const a = '3f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f';
+    const b = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+
+    it.each([
+      ['hai môn', [a, b]],
+      ['mảng rỗng', []],
+    ])('chuyển %s xuống service', async (_name, prerequisiteIds) => {
+      await post({ ...valid, prerequisiteIds }).expect(201);
+
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ prerequisiteIds }),
+      );
+    });
+
+    it.each([
+      ['null', null],
+      ['không phải mảng', a],
+      ['có id không phải UUID', [a, 'CS101']],
+      ['có id bị lặp', [a, a]],
+      ['có phần tử null', [a, null]],
+    ])('trả 400 khi %s', async (_name, prerequisiteIds) => {
+      await post({ ...valid, prerequisiteIds }).expect(400);
+
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
 });
 
 // Đọc nhãn @Roles trên từng route. RoleGuard đã có test riêng,
@@ -330,6 +358,39 @@ describe('PATCH /courses/:id', () => {
     await patch(body).expect(400);
 
     expect(update).not.toHaveBeenCalled();
+  });
+
+  describe('prerequisiteIds', () => {
+    const a = '3f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f';
+    const b = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+
+    it.each([
+      ['hai môn', [a, b]],
+      ['mảng rỗng', []],
+    ])('chuyển %s xuống service', async (_name, prerequisiteIds) => {
+      await patch({ prerequisiteIds }).expect(200);
+
+      expect(sent()[1]).toMatchObject({ prerequisiteIds });
+    });
+
+    // Service phân biệt undefined (giữ nguyên) với [] (xóa hết).
+    it('không gửi thì service nhận undefined', async () => {
+      await patch({ name: 'Mới' }).expect(200);
+
+      expect(sent()[1].prerequisiteIds).toBeUndefined();
+    });
+
+    it.each([
+      ['null', null],
+      ['không phải mảng', a],
+      ['có id không phải UUID', [a, 'CS101']],
+      ['có id bị lặp', [a, a]],
+      ['có phần tử null', [a, null]],
+    ])('trả 400 khi %s', async (_name, prerequisiteIds) => {
+      await patch({ prerequisiteIds }).expect(400);
+
+      expect(update).not.toHaveBeenCalled();
+    });
   });
 
   it('trả 400 khi id sai định dạng', async () => {

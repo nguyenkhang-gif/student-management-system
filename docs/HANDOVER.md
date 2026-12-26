@@ -1,17 +1,19 @@
 # Handover
 
-Cập nhật: 2026-12-18. Nhánh: `feat/m2-catalog`. Đang ở **M2, bước 2**: viết `POST /courses`.
+Cập nhật: 2026-12-22. Nhánh: `feat/m2-catalog` (**chưa push lần nào**). Đang ở **M2, bước 4**: gắn `prerequisiteIds` vào tạo và sửa môn, kèm khóa.
 
 Trạng thái dưới đây có thể đã cũ, nên kiểm tra `git status`, code và test trước khi tin.
 
 ## Mở session mới
 
-> Đọc docs/HANDOVER.md, docs/README.md và docs/m2/README.md. Tôi đang làm M2 bước 2, sửa `POST /courses` cho qua hết test. Hướng dẫn và review, không tự sửa code.
+> Đọc docs/HANDOVER.md, docs/README.md và docs/m2/README.md. Tôi đang làm M2 bước 4: thêm `prerequisiteIds` vào POST và PATCH `/courses`, chạy trong transaction có khóa. Hướng dẫn và review, không tự sửa code.
 
 - Trả lời bằng tiếng Việt. Người học tự viết backend; Claude giao đề, review, viết test để người học đọc. **Không sửa code khi chưa được yêu cầu rõ ràng.**
 - Review: nêu lỗ hổng, vì sao sai và hướng sửa. Người học tự sửa.
+- Xin "doc" thì đưa link tài liệu chính thức. Xin "code ví dụ" thì đưa code trong chat, không sửa file.
 - Người học hay hỏi "đã note chưa": lệnh hoặc quyết định mới thì ghi vào docs.
 - Web do agent viết (herdr, xem mục Web). Commit và PR không thêm dòng ghi công (attribution).
+- **Trước khi merge `main` vào nhánh, báo những thay đổi có thể làm hỏng cách người học đang thử API** (ví dụ đổi tên trường JSON làm hỏng script Postman).
 
 ## Tài liệu M2
 
@@ -19,47 +21,39 @@ Trạng thái dưới đây có thể đã cũ, nên kiểm tra `git status`, co
 
 ## Đã xong
 
-- **M1 API:** merge ở PR #5.
-- **M1 web:** 11 commit trên nhánh `feat/m1-web`, **chưa push**. Đã thử đăng nhập, đăng xuất, đổi mật khẩu với API thật. Chưa thử bằng tài khoản giáo vụ thật.
-- **M2 bước 1** (đã commit trên `feat/m2-catalog`, chưa push):
-  - `eef4a47`: bảng `Course`, `CoursePrerequisite` và 2 migration `add_course`, `add_course_checks`. Đã áp dụng vào DB local; đã thử tín chỉ 0, trùng mã, môn cần chính nó đều bị DB từ chối.
-  - `ed5577c`: toàn bộ docs M2.
-
-## Đang làm dở (chưa commit)
-
-`apps/api/src/courses/`: module đã nối vào `AppModule`. Có 2 file test do Claude viết: `courses.service.spec.ts` và `courses.controller.spec.ts`.
-
-`npx jest courses` hiện **23 qua, 3 hỏng**. Còn phải sửa:
-
-1. `courses.controller.ts`: bỏ `@HttpCode(200)` ở `@Post()` để trả 201.
-2. `create-course.dto.ts`: `name` thiếu `@IsNotEmpty()`, nên tên rỗng hoặc toàn khoảng trắng vẫn lọt.
-
-Lỗi nhỏ, test không bắt:
-- Câu báo trùng trong service vẫn chép từ users: `'Email or code already exists'`.
-- Hàm controller tên `createUser`, nên đổi thành `create`.
-- `@Get()` rỗng với `query: any`: xóa tạm hoặc viết luôn.
-- Import thừa trong DTO, controller.
-
-Đã sửa đúng: bỏ `findUnique`, tạo thẳng rồi bắt `P2002` (để PostgreSQL xử lý hai người tạo cùng mã).
+- **M1 API:** PR #5. **Sửa API cho web** (token camelCase): PR #6. **M1 web:** PR #9. Cả ba đã merge vào `main`.
+- **M2 bước 1:** `eef4a47` (bảng `Course`, `CoursePrerequisite`, 2 migration), `ed5577c` (docs M2).
+- **M2 bước 2:** `42b8f2e` (POST, GET danh sách), `f3191a7` (GET `/:id`, PATCH). 85 test courses qua.
+  - `GET /courses`: phân trang, `search` theo mã hoặc tên, xếp theo `code`. Người không phải ADMIN luôn bị gán `active = true` trong service.
+  - `GET /courses/:id`: kèm `prerequisites` và `requiredBy` dạng mảng phẳng. Môn ngừng dùng trả 404 với người không phải ADMIN.
+  - `PATCH /courses/:id`: chỉ `name`, `credits`. Dùng `@ValidateIf((_, v) => v !== undefined)` thay `@IsOptional()` để `null` bị 400. Bắt `P2025` thành 404.
+- **M2 bước 3:** `407469d`. Hàm thuần `hasCycle(courseId, newPrereqIds, edges)` trong `src/courses/prerequisite-cycle.ts`, DFS bằng stack và `visited`. 18 test qua.
+- `f75c095`: merge `origin/main` (gồm PR #6) vào `feat/m2-catalog`.
+- **Seed dev:** `prisma/seed-dev.ts` có 8 môn (`CS101`, `CS102`, `CS201`, `CS202`, `CS301`, `MA101`, `MA102`, `CS199` ngừng dùng) và 7 cặp tiên quyết, dùng `upsert`. Chạy trong `apps/api`: `npx tsx prisma/seed-dev.ts`.
 
 ## Việc tiếp theo
 
-1. Qua hết 26 test của `create`, rồi commit.
-2. `GET /courses/:id`, `GET /courses`, `PATCH /courses/:id`. Bẫy và tiêu chí "Xong khi" trong [STEP-2.md](m2/STEP-2.md). Viết xong từng endpoint thì Claude review và viết test.
-3. Bước 3 đến 8 theo [m2/README.md](m2/README.md): hàm tìm vòng, tiên quyết kèm khóa, ngừng dùng và xóa, integration test, seed, trang web.
-4. Chưa bàn: PRD phòng học và học kỳ (phần còn lại của M2).
+1. **Bước 4**, theo [m2/API.md](m2/API.md) mục 1 và 3:
+   - DTO: `prerequisiteIds?: string[]` với `@IsArray()`, `@IsUUID('4', { each: true })`, `@ArrayUnique()`. PATCH: không gửi thì giữ nguyên, gửi `[]` thì xóa hết.
+   - Service, trong `$transaction(async (tx) => ...)`, đúng thứ tự: lấy `pg_advisory_xact_lock` bằng `tx.$executeRaw` → kiểm tra môn tiên quyết tồn tại và đang dùng (400) → PATCH thì `findMany` mọi cặp rồi gọi `hasCycle` (409) → lưu (`deleteMany` cặp cũ, `createMany` cặp mới). Mọi lệnh dùng `tx`.
+   - Gợi ý làm POST trước (môn mới không thể tạo vòng), rồi PATCH.
+   - **Chưa chốt:** API.md đòi 409 nêu đường đi của vòng (`CS101 → CS201 → CS101`), còn `hasCycle` chỉ trả boolean. Claude đề xuất tạm trả câu chung, làm đường đi sau.
+2. Bước 5 đến 8: ngừng dùng, dùng lại, xóa → integration test (issue #10) → seed ít nhất 10 môn (đang có 8) → trang web.
+3. Chưa bàn: PRD phòng học và học kỳ (phần còn lại của M2).
 
-## Việc chờ người học
+## Việc nhỏ còn treo
 
-- **Merge [PR #6](https://github.com/nguyenkhang-gif/student-management-system/pull/6)** (`fix/auth-contract`): sửa API đăng nhập cho web. `feat/m2-catalog` tạo từ `main` nên chưa có phần sửa này. Sau khi merge: `git merge origin/main` vào `feat/m2-catalog`.
-- Push `feat/m1-web` và mở PR vào `main`: chưa duyệt. Nhánh này xếp chồng trên `fix/auth-contract`.
+- **Push** `feat/m2-catalog`. `main` đã có 12 commit mới hơn (PR #9), nên merge `origin/main` trước khi mở PR.
+- Lint chưa sạch: nhiều lỗi prettier, khoảng 25 lỗi `no-unsafe` / `unnecessary-assertion` trong các file spec Claude viết. Người học để sau.
+- `courses.service.ts` còn import thừa: `dmmfToRuntimeDataModel`, `PaginationQueryDto`, `GetCourseWithId`. `list-course.dto.ts` còn trường thừa `name!: boolean`.
+- Chưa chốt: ADMIN không gửi `active` thì thấy gì; PATCH body rỗng `{}`; có ẩn môn ngừng dùng trong `requiredBy` không; ghi quy ước "API dùng camelCase" vào PRD.
+- M1: ô integration test trong M1.md (chuyển sang issue #10); thử web bằng tài khoản giáo vụ thật.
 
-Issue mở: #3 (argon2), #4 (dọn refresh token), #7 (`CHECK` với Prisma), #8 (cân nhắc Prisma 8 sau MVP).
+Issue mở: #3 (argon2), #4 (dọn refresh token), #7 (`CHECK` với Prisma), #8 (Prisma 8 sau MVP), #10 (integration test với PostgreSQL thật).
 
 ## Web
 
 - Agent `web` chạy bằng herdr: space `studentmanage`, terminal `t20`, Opus effort low. Cấu hình trong `.agents/` (không nằm trong git), gọi qua `~/.agent-teams/bin/team -C .agents ...`. Session tài khoản khác có thể không dùng được agent này.
-- Plan và PRD các trang M1 web: `docs/M1-WEB.md`, **chỉ có trên** `fix/auth-contract` và `feat/m1-web`.
 - Trang môn học (`/admin/courses`) là bước 8 của M2, theo PRD.md mục 6 đến 8.
 
 ## Bẫy
@@ -67,12 +61,15 @@ Issue mở: #3 (argon2), #4 (dọn refresh token), #7 (`CHECK` với Prisma), #8
 - Chạy `npx prisma ...` **trong `apps/api`**. Chạy ở thư mục gốc thì npx đòi cài `prisma@8.0.0-rc` → chọn `n`.
 - Prisma 7: `migrate dev` không tự `generate`. `CHECK` phải viết tay trong file migration.
 - **Không sửa migration đã chạy**, kể cả một dòng trống: checksum lệch thì Prisma đòi reset. Muốn đổi gì thì tạo migration mới. Prisma đòi reset thì **dừng lại**, không reset.
+- Prisma: `update` và `findUniqueOrThrow` ném `P2025`, trùng unique ném `P2002`. Không bắt thì API trả 500.
+- `ValidationPipe` không bật `enableImplicitConversion`: query string luôn là chuỗi (cần `@Transform`), body JSON giữ nguyên kiểu. Không bật `forbidNonWhitelisted`, nên trường lạ bị bỏ âm thầm.
+- JSON của API dùng camelCase (`accessToken`, `refreshToken`). Postman: body phải chọn **raw → JSON**, chọn Text thì body thành `{}` và PATCH trả 200 mà không đổi gì.
 - Gói: `@nestjs/jwt` 11, `@nestjs/config` 4, `@nestjs/swagger` 11.4.8, `prisma` 7.10.1. Bản mới hơn chỉ có ESM hoặc là bản thử nghiệm.
 - `npx jest`: test mẫu `app.controller.spec.ts` hỏng từ trước, không liên quan.
 
 ## Máy local
 
-- `.env` và `apps/api/.env` không nằm trong git. Không đưa mật khẩu seed, token hay `JWT_SECRET` vào chat.
+- `.env` và `apps/api/.env` không nằm trong git. Không đưa mật khẩu seed, token hay `JWT_SECRET` vào chat. `source .env` lỗi vì có dòng `PORT ` (gọi nhầm lệnh `port` của MacPorts).
 - Bật DB: `docker compose up -d --wait` ở thư mục gốc. Lỗi `P1001` nghĩa là DB chưa bật.
 - Dữ liệu Docker có database của dự án khác. **Không** purge hay reset Docker.
 - API của người học chạy ở cổng 3000, đừng tắt.
