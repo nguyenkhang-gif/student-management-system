@@ -547,5 +547,152 @@ describe('CoursesService', () => {
         expect($executeRaw.mock.invocationCallOrder[0]).toBeLessThan(firstRead);
       });
     });
+
+    describe('kèm active', () => {
+      // Mũi tên là "cần". CS199 và CS190 đang ngừng dùng.
+      // CS201 → CS102 → CS101, CS199 → MA101, CS190 → CS199 và CS101
+      const course = (code: string, active = true) => ({
+        id: code.toLowerCase(),
+        code,
+        active,
+      });
+      const cs101 = course('CS101');
+      const cs102 = course('CS102');
+      const cs201 = course('CS201');
+      const ma101 = course('MA101');
+      const cs199 = course('CS199', false);
+      const cs190 = course('CS190', false);
+      const pair = (
+        from: ReturnType<typeof course>,
+        to: ReturnType<typeof course>,
+      ) => ({
+        courseId: from.id,
+        prerequisiteId: to.id,
+        course: from,
+        prerequisiteCourse: to,
+      });
+      const pairs = [
+        pair(cs102, cs101),
+        pair(cs201, cs102),
+        pair(cs199, ma101),
+        pair(cs190, cs199),
+        pair(cs190, cs101),
+      ];
+
+      // Database giả: hiểu các điều kiện where thường dùng trên bảng cặp.
+      type PairQuery = {
+        where?: {
+          courseId?: string;
+          prerequisiteId?: string;
+          course?: { active?: boolean };
+          prerequisiteCourse?: { active?: boolean };
+        };
+      };
+      const matches = (wanted: unknown, actual: unknown) =>
+        wanted === undefined || wanted === actual;
+      const searchPairs = ({ where = {} }: PairQuery = {}) =>
+        pairs.filter(
+          (p) =>
+            matches(where.courseId, p.courseId) &&
+            matches(where.prerequisiteId, p.prerequisiteId) &&
+            matches(where.course?.active, p.course.active) &&
+            matches(
+              where.prerequisiteCourse?.active,
+              p.prerequisiteCourse.active,
+            ),
+        );
+
+      const patch = (id: string, data: object) =>
+        new CoursesService({
+          $transaction: (fn: (tx: unknown) => unknown) =>
+            fn({
+              course: { update, count },
+              coursePrerequisite: {
+                createMany,
+                deleteMany,
+                findMany: findEdges,
+              },
+              $executeRaw,
+            }),
+        } as never).update(id, data as never);
+      const errorOf = (id: string, data: object) =>
+        patch(id, data).then(
+          () => undefined,
+          (error: Error) => error,
+        );
+
+      beforeEach(() => {
+        findEdges.mockImplementation((q: PairQuery) =>
+          Promise.resolve(searchPairs(q)),
+        );
+        update.mockResolvedValue({});
+      });
+
+      // Báo mã môn để giáo vụ biết phải xử lý môn nào trước.
+      it('ngừng dùng: trả 409 kèm mã môn đang dùng cần nó', async () => {
+        const error = await errorOf('cs102', { active: false });
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect(error?.message).toContain('CS201');
+        expect(update).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['không môn nào cần nó', 'cs201'],
+        ['chỉ có môn đã ngừng dùng cần nó', 'ma101'],
+      ])('ngừng dùng được khi %s', async (_name, id) => {
+        await patch(id, { active: false });
+
+        expect(dataSent().active).toBe(false);
+      });
+
+      it('dùng lại: trả 409 kèm mã tiên quyết đã ngừng dùng', async () => {
+        const error = await errorOf('cs190', { active: true });
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect(error?.message).toContain('CS199');
+        expect(error?.message).not.toContain('CS101'); // CS101 đang dùng, không có lỗi
+        expect(update).not.toHaveBeenCalled();
+      });
+
+      it('dùng lại được khi mọi tiên quyết đang dùng', async () => {
+        await patch('cs199', { active: true });
+
+        expect(dataSent().active).toBe(true);
+      });
+
+      // CS190 đang cần CS199 (ngừng dùng), nhưng danh sách mới bỏ CS199 ra.
+      it('dùng lại kèm prerequisiteIds thì xét danh sách mới', async () => {
+        count.mockResolvedValue(1);
+
+        await patch('cs190', { active: true, prerequisiteIds: ['cs101'] });
+
+        expect(dataSent().active).toBe(true);
+      });
+
+      // Viết if (!data.active) thì chỉ sửa tên cũng bị 409.
+      it('không gửi active thì không kiểm tra và giữ nguyên', async () => {
+        await patch('cs102', { name: 'Mới' });
+
+        expect(update).toHaveBeenCalledTimes(1);
+        expect(dataSent().active).toBeUndefined();
+      });
+
+      // Thiếu khóa thì người khác có thể chọn môn này làm tiên quyết ngay sau khi kiểm tra.
+      it.each([
+        ['ngừng dùng', 'cs201', false],
+        ['dùng lại', 'cs199', true],
+      ])('%s: lấy khóa trước khi đọc', async (_name, id, active) => {
+        await patch(id, { active });
+
+        expect($executeRaw).toHaveBeenCalled();
+        expect(JSON.stringify($executeRaw.mock.calls[0])).toContain(
+          'pg_advisory_xact_lock',
+        );
+        expect($executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+          Math.min(...findEdges.mock.invocationCallOrder),
+        );
+      });
+    });
   });
 });

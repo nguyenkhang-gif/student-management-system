@@ -15,14 +15,35 @@ export class CoursesService {
 
     async update(id: string, data: UpdateCourseDto) {
         try {
-
             const prereIds = data?.prerequisiteIds;
-
-
             return await this.prismaService.$transaction(async (ctx) => {
+                if (prereIds !== undefined || data.active !== undefined) {
+                    await ctx.$executeRaw`SELECT pg_advisory_xact_lock(1000)`;
+                }
+                if (data.active === false) {
+                    const dependents = await ctx.coursePrerequisite.findMany({
+                        where: { prerequisiteId: id, course: { active: true } },
+                        select: { course: { select: { code: true } } }
+                    })
+                    if (dependents.length) {
+                        const codes = dependents.map(d => d.course.code).join(', ')
+                        throw new ConflictException(`course is required by: ${codes}`)
+                    }
+                }
+                if (data.active === true && prereIds === undefined) {
+                    const inactive = await ctx.coursePrerequisite.findMany({
+                        where: { courseId: id, prerequisiteCourse: { active: false } },
+                        select: { prerequisiteCourse: { select: { code: true } } }
+                    })
+                    if (inactive.length) {
+                        const codes = inactive.map(d => d.prerequisiteCourse.code).join(', ')
+                        throw new ConflictException(`course is required to active 1st by: ${codes}`)
+                    }
+                }
                 if (prereIds !== undefined) {
                     // TODO: tạo 1 pg_xact
                     await ctx.$executeRaw`SELECT pg_advisory_xact_lock(1000)`;
+
                     if (prereIds.length > 0) {
                         const found = await ctx.course.count({
                             where: { id: { in: prereIds }, active: true }
@@ -36,13 +57,14 @@ export class CoursesService {
                     if (hasCycle(id, prereIds, edges)) {
                         throw new ConflictException(' this create a cycle')
                     }
-
                 }
+
                 return ctx.course.update({
                     where: { id },
                     data: {
                         name: data.name,
                         credits: data.credits,
+                        active: data.active,
                         prerequisites: prereIds && {
                             deleteMany: {},
                             create: prereIds.map(itemId => ({ prerequisiteId: itemId }))
@@ -116,8 +138,6 @@ export class CoursesService {
         };
     }
 
-
-
     async getWithId(id: string, user) {
         const course = await this.prismaService.course.findUnique({
             where: {
@@ -158,8 +178,6 @@ export class CoursesService {
         };
     }
 
-
-
     async create(data: CreateCourseDto) {
         const prereIds = data.prerequisiteIds ?? []
         try {
@@ -175,6 +193,7 @@ export class CoursesService {
                         throw new BadRequestException('not found prereIds')
                     }
                 }
+
 
                 return ctx.course.create({
                     data: {

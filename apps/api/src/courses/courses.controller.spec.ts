@@ -393,6 +393,22 @@ describe('PATCH /courses/:id', () => {
     });
   });
 
+  it.each([true, false])('chuyển active = %s xuống service', async (active) => {
+    await patch({ active }).expect(200);
+
+    expect(sent()[1]).toMatchObject({ active });
+  });
+
+  it.each([
+    ['null', null],
+    ['chuỗi "false"', 'false'],
+    ['số 0', 0],
+  ])('trả 400 khi active là %s', async (_name, active) => {
+    await patch({ active }).expect(400);
+
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('trả 400 khi id sai định dạng', async () => {
     await patch({ name: 'Mới' }, 'abc').expect(400);
 
